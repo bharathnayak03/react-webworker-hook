@@ -1,0 +1,80 @@
+name: Publish to npm
+
+# Runs when a GitHub release is published, e.g. "v2.0.0".
+# Authenticates with npm trusted publishing (OIDC): no npm token is stored.
+# One-time setup on npmjs.com: package settings -> Trusted publishing ->
+# GitHub Actions, repository bharathnayak03/react-webworker-hook,
+# workflow "publish.yml", environment "npm".
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish ${{ github.event.release.tag_name }}
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # lets npm verify this workflow and add provenance
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@^11.5.1
+
+      - name: Check the release tag matches package.json
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Release tag $TAG does not match package.json version $VERSION (expected v$VERSION)."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Check this version is not already published
+        run: |
+          if npm view "react-webworker-hook@$VERSION" version >/dev/null 2>&1; then
+            echo "::error::react-webworker-hook@$VERSION is already on npm. Raise the version in package.json first."
+            exit 1
+          fi
+
+      - run: yarn install --frozen-lockfile
+      - run: yarn lint
+      - run: yarn typecheck
+      - run: yarn test
+      - run: yarn build
+      - run: yarn check-exports
+
+      - name: Check committed lib/ matches the source
+        run: |
+          if ! git diff --exit-code -- lib; then
+            echo "::error::lib/ is out of date. Run 'yarn build' and commit the result."
+            exit 1
+          fi
+
+      # Pre-release versions (e.g. 2.1.0-beta.1) go to the "next" tag so
+      # "npm install react-webworker-hook" keeps getting the stable version.
+      - name: Publish
+        run: |
+          if [[ "$VERSION" == *-* ]]; then
+            npm publish --tag next
+          else
+            npm publish
+          fi
