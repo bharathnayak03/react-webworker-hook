@@ -32,9 +32,14 @@ const MISSING_WORKER_ERROR = 'Either Worker url, script or worker should be pass
  * scripts and in some browsers, so fall back to the message.
  */
 function toError(errorEvent: ErrorEvent): WebWorkerError {
-  if (errorEvent.error) {
-    return errorEvent.error;
+  // `error` is whatever the worker threw, so it may not be an Error.
+  const thrown: unknown = errorEvent.error;
+
+  if (thrown instanceof Error || typeof thrown === 'string') {
+    return thrown;
   }
+  // For anything else (null for load failures and cross-origin scripts, or a
+  // thrown number/object) the browser's message is the most useful text.
   return new Error(errorEvent.message || 'Unknown web worker error');
 }
 

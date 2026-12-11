@@ -43,12 +43,15 @@ class MockWorker extends EventTarget {
 
 const asWorker = (w: MockWorker) => w as unknown as Worker;
 
+let revokeObjectURL: ReturnType<typeof vi.fn<(url: string) => void>>;
+
 beforeEach(() => {
   MockWorker.instances = [];
   vi.stubGlobal('Worker', MockWorker);
   let n = 0;
   URL.createObjectURL = vi.fn(() => `blob:mock-${n += 1}`);
-  URL.revokeObjectURL = vi.fn();
+  revokeObjectURL = vi.fn<(url: string) => void>();
+  URL.revokeObjectURL = revokeObjectURL;
 });
 
 afterEach(() => {
@@ -142,7 +145,7 @@ describe('useWebWorkerFromScript', () => {
   it('revokes the blob url and terminates the worker on unmount', () => {
     const { unmount } = renderHook(() => useWebWorkerFromScript('x'));
     unmount();
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-1');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-1');
     expect(MockWorker.instances[0].terminated).toBe(true);
   });
 
@@ -150,7 +153,7 @@ describe('useWebWorkerFromScript', () => {
     renderHook(() => useWebWorkerFromScript('x'), { wrapper: StrictMode });
     const live = MockWorker.instances.filter((w) => !w.terminated);
     expect(live).toHaveLength(1);
-    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(live[0].url);
+    expect(revokeObjectURL).not.toHaveBeenCalledWith(live[0].url);
   });
 });
 
@@ -170,5 +173,19 @@ describe('useWebWorkerFromWorker', () => {
     unmount();
     act(() => external.emitMessage('late'));
     expect(result.current[0]).toBeUndefined();
+  });
+});
+
+describe('non-Error values thrown in the worker', () => {
+  it('passes a thrown string through', () => {
+    const { result } = renderHook(() => useWebWorkerFromUrl('/w.js'));
+    act(() => MockWorker.instances[0].emitError({ error: 'bad input', message: 'bad input' }));
+    expect(result.current[2]).toBe('bad input');
+  });
+
+  it('wraps other thrown values in an Error using the event message', () => {
+    const { result } = renderHook(() => useWebWorkerFromUrl('/w.js'));
+    act(() => MockWorker.instances[0].emitError({ error: 42, message: 'Uncaught 42' }));
+    expect((result.current[2] as Error).message).toBe('Uncaught 42');
   });
 });
