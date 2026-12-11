@@ -33,6 +33,7 @@ jobs:
       - run: yarn typecheck
       - run: yarn test
       - run: yarn build
+      - run: yarn check-exports
 
       - name: Check committed lib/ matches the source
         run: |
