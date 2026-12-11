@@ -1,11 +1,28 @@
 {
   "name": "react-webworker-hook",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "A react custom hook to deal with webworkers",
-  "main": "lib/index.js",
+  "type": "module",
+  "main": "lib/index.cjs",
+  "module": "lib/index.js",
   "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./lib/index.d.ts",
+        "default": "./lib/index.js"
+      },
+      "require": {
+        "types": "./lib/index.d.cts",
+        "default": "./lib/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
   "files": [
-    "lib"
+    "lib",
+    "CHANGELOG.md"
   ],
   "author": "Bharath Nayak <bharathnayak03@gmail.com>",
   "license": "MIT",
@@ -23,18 +40,21 @@
   },
   "homepage": "https://github.com/bharathnayak03/react-webworker-hook#readme",
   "scripts": {
-    "build": "babel src --out-dir lib --extensions \".ts,.tsx\" --source-maps inline && tsc",
+    "build": "babel src --out-dir lib --extensions .ts,.tsx --source-maps inline && babel src --out-dir lib --extensions .ts,.tsx --source-maps inline --out-file-extension .cjs --plugins @babel/plugin-transform-modules-commonjs && tsc && cp lib/index.d.ts lib/index.d.cts",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "vitest run",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "check-exports": "attw --pack . --profile node16"
   },
   "peerDependencies": {
     "react": ">=16.8.0"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "@babel/cli": "^7.23.4",
     "@babel/core": "^7.23.7",
+    "@babel/plugin-transform-modules-commonjs": "^7",
     "@babel/preset-typescript": "^7.23.3",
     "@eslint/js": "^10",
     "@testing-library/dom": "^10.4.2",

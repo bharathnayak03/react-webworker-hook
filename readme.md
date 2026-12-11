@@ -6,6 +6,13 @@ A react custom hook to communicate with web worker. just specify the web worker 
 npm install --save react-webworker-hook
 ```
 
+Works with both `import` (ES modules) and `require` (CommonJS). With `require`, the default export is on `.default`:
+```js
+const { default: useWebWorker, useWebWorkerFromUrl } = require('react-webworker-hook');
+```
+
+Upgrading from 1.x? See the [changelog](./CHANGELOG.md).
+
 ### Usage
 a quick sample here https://codesandbox.io/p/sandbox/react-webworker-hook-example-6xt8rm
 
