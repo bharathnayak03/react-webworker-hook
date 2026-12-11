@@ -9,5 +9,8 @@
     "skipLibCheck": true,
     "declaration": true,
     "outDir": "lib"
-  }
+  },
+  "include": [
+    "src"
+  ]
 }

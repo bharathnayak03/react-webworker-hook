@@ -4,6 +4,9 @@
   "description": "A react custom hook to deal with webworkers",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
+  "files": [
+    "lib"
+  ],
   "author": "Bharath Nayak <bharathnayak03@gmail.com>",
   "license": "MIT",
   "repository": {
@@ -22,24 +25,30 @@
   "scripts": {
     "build": "babel src --out-dir lib --extensions \".ts,.tsx\" --source-maps inline && tsc",
     "lint": "./node_modules/.bin/eslint src/**",
-    "prepublish": "npm run build"
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
   },
-  "peerdependencies": {
-    "react": ">=16.0.0",
-    "react-dom": ">=16.0.0"
+  "peerDependencies": {
+    "react": ">=16.8.0"
   },
   "devDependencies": {
     "@babel/cli": "^7.23.4",
     "@babel/core": "^7.23.7",
     "@babel/preset-typescript": "^7.23.3",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^18.2.48",
     "@types/react-dom": "^18.2.18",
     "@typescript-eslint/eslint-plugin": "^6.19.1",
     "@typescript-eslint/parser": "^6.19.1",
     "babel-eslint": "^10.0.1",
     "eslint": "^8.56.0",
-    "react": "^16.8.0",
-    "react-dom": "^16.8.0",
-    "typescript": "^5.3.3"
+    "jsdom": "^31.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.3.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
   }
 }

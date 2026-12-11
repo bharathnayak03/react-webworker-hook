@@ -1,161 +1,150 @@
-import { useState, useEffect, useRef } from 'react';
+import {
+  useState, useEffect, useRef, useCallback,
+} from 'react';
 
-function useWebWorker(config: { url?: string, worker?: Worker }) {
-  const {
-    url,
-    worker: workerContext,
-  } = config;
-  const workerContainer = useRef<{
-    worker?: Worker,
-    shouldTerminate?: boolean,
-  }>({});
+export type WebWorkerError = Error | string;
 
-  const [message, setMessage] = useState<{ data: unknown, error: Error | string | undefined }>({
+export type PostData<TIn> = (data: TIn, transfer?: Transferable[]) => void;
+
+export type UseWebWorkerResult<TOut, TIn> = readonly [
+  TOut | undefined,
+  PostData<TIn>,
+  WebWorkerError | undefined,
+];
+
+export interface UseWebWorkerConfig {
+  url?: string;
+  /** JavaScript source to run in the worker (turned into a blob URL). */
+  script?: string;
+  worker?: Worker;
+}
+
+interface WorkerState<TOut> {
+  data: TOut | undefined;
+  error: WebWorkerError | undefined;
+}
+
+const MISSING_WORKER_ERROR = 'Either Worker url, script or worker should be passed';
+
+/**
+ * Turns a worker ErrorEvent into something useful.
+ * `errorEvent.error` is null for script load failures, cross-origin
+ * scripts and in some browsers, so fall back to the message.
+ */
+function toError(errorEvent: ErrorEvent): WebWorkerError {
+  if (errorEvent.error) {
+    return errorEvent.error;
+  }
+  return new Error(errorEvent.message || 'Unknown web worker error');
+}
+
+function useWebWorker<TOut = unknown, TIn = unknown>(
+  config: UseWebWorkerConfig,
+): UseWebWorkerResult<TOut, TIn> {
+  const { url, script, worker: externalWorker } = config;
+  const workerRef = useRef<Worker | undefined>(undefined);
+
+  const [state, setState] = useState<WorkerState<TOut>>({
     data: undefined,
     error: undefined,
   });
 
-  /**
-   *  OnMessage event handler
-   *  which gets triggered when worker sends a message
-   */
-  function onMessage(payload: { data: unknown }) {
-    const { data } = payload;
-
-    setMessage({
-      data,
-      error: undefined,
-    });
-  }
-
-  /**
-   *  OnError event handler
-   *  which gets triggered when worker throws some error
-   */
-  function onError(error: Error) {
-    setMessage({
-      data: undefined,
-      error,
-    });
-  }
-
-  /**
-   *  OnErrorEvent handler for worker error events
-   *  Wraps onError to properly handle ErrorEvent objects
-   */
-  function onErrorEvent(errorEvent: ErrorEvent) {
-    onError(errorEvent.error);
-  }
-
-  /**
-   *  if url is passed a new webworker is created using that url
-   *  else it will use the worker which was passed in config
-   */
-  function createWebWorker() {
-    const { current } = workerContainer;
+  useEffect(() => {
+    let worker: Worker;
+    // Workers created by the hook are owned (and terminated) by the hook.
+    // Workers passed in by the caller are left running.
+    let ownsWorker: boolean;
+    let blobUrl: string | undefined;
 
     if (url) {
-      current.worker = new Worker(url);
-    } else if (workerContext) {
-      current.worker = workerContext;
-      current.shouldTerminate = false;
+      worker = new Worker(url);
+      ownsWorker = true;
+    } else if (script !== undefined) {
+      blobUrl = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }));
+      worker = new Worker(blobUrl);
+      ownsWorker = true;
+    } else if (externalWorker) {
+      worker = externalWorker;
+      ownsWorker = false;
+    } else {
+      workerRef.current = undefined;
+      setState({ data: undefined, error: MISSING_WORKER_ERROR });
+      return undefined;
     }
 
-    return current.worker;
-  }
+    // Clear any error left over from a previous (or missing) worker.
+    setState((prev) => (prev.error === undefined ? prev : { data: prev.data, error: undefined }));
+
+    const onMessage = (event: MessageEvent<TOut>) => {
+      setState({ data: event.data, error: undefined });
+    };
+    const onError = (event: ErrorEvent) => {
+      setState({ data: undefined, error: toError(event) });
+    };
+    const onMessageError = () => {
+      setState({ data: undefined, error: new Error('Received a message that could not be deserialized') });
+    };
+
+    worker.addEventListener('message', onMessage);
+    worker.addEventListener('error', onError);
+    worker.addEventListener('messageerror', onMessageError);
+    workerRef.current = worker;
+
+    return () => {
+      worker.removeEventListener('message', onMessage);
+      worker.removeEventListener('error', onError);
+      worker.removeEventListener('messageerror', onMessageError);
+      if (ownsWorker) {
+        worker.terminate();
+      }
+      if (blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+      }
+      if (workerRef.current === worker) {
+        workerRef.current = undefined;
+      }
+    };
+  }, [url, script, externalWorker]);
 
   /**
-   * Creates a new WebWorker and adds event handler to the same
+   *  Posts data to the web worker. Stable across renders.
    */
-  function setupWebWorker() {
-    const worker = createWebWorker();
+  const postData = useCallback<PostData<TIn>>((data, transfer) => {
+    const worker = workerRef.current;
 
     if (!worker) {
-      setMessage({
-        data: undefined,
-        error: 'Either Worker url or worker should be passed',
-      });
+      setState({ data: undefined, error: new Error('Worker not Initialized') });
+      return;
     }
-
-    if (worker) {
-      worker.addEventListener('message', onMessage);
-      worker.addEventListener('error', onErrorEvent);
-    }
-  }
-
-  /**
-   *  postData message which posts data to the webworker
-   */
-  function postData(data: unknown) {
-    const { worker } = workerContainer.current;
-
-    if (!worker) {
-      setMessage({
-        data: undefined,
-        error: new Error('Worker not Initialized'),
-      });
+    if (transfer) {
+      worker.postMessage(data, transfer);
     } else {
       worker.postMessage(data);
     }
-  }
+  }, []);
 
-  /**
-   * Remove onMessage and onError event handlers
-   * and then terminate the worker
-   */
-  function terminateWebWorker() {
-    const { current } = workerContainer;
-    const { worker, shouldTerminate } = current;
-
-    if (worker) {
-      worker.removeEventListener('message', onMessage);
-      worker.removeEventListener('error', onErrorEvent);
-
-      if (shouldTerminate) {
-        worker.terminate();
-      }
-      workerContainer.current = {};
-    }
-  }
-
-  useEffect(() => {
-    setupWebWorker();
-    return () => {
-      terminateWebWorker();
-    };
-  }, [url, workerContext]);
-
-  return [message.data, postData, message.error];
+  return [state.data, postData, state.error] as const;
 }
 
 /**
  *  pass an URL of the web worker
  */
-export const useWebWorkerFromUrl = (url: string) => useWebWorker({ url });
+export const useWebWorkerFromUrl = <TOut = unknown, TIn = unknown>(
+  url: string,
+) => useWebWorker<TOut, TIn>({ url });
 
 /**
  * pass a string javascript script
  */
-export const useWebWorkerFromScript = (script: string) => {
-  const [url, setUrl] = useState<string>();
-
-  useEffect(() => {
-    const blob = new Blob([script], { type: 'text/javascript' });
-    setUrl(window.URL.createObjectURL(blob));
-
-    return () => {
-      if (url) {
-        window.URL.revokeObjectURL(url);
-      }
-    };
-  }, [script]);
-
-  return useWebWorker({ url });
-};
+export const useWebWorkerFromScript = <TOut = unknown, TIn = unknown>(
+  script: string,
+) => useWebWorker<TOut, TIn>({ script });
 
 /**
- *  use existing web worker
+ *  use existing web worker. The hook does not terminate it.
  */
-export const useWebWorkerFromWorker = (worker: Worker) => useWebWorker({ worker });
+export const useWebWorkerFromWorker = <TOut = unknown, TIn = unknown>(
+  worker: Worker,
+) => useWebWorker<TOut, TIn>({ worker });
 
 export default useWebWorker;
