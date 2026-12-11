@@ -53,21 +53,23 @@ pass url of a web worker, webworker should be served from the same origin
 ```js
 const [data, postData, error] = useWebWorkerFromUrl('./webworker_example.js');
 ```
-when we have an existing worker and it should be used through hook
+when we have an existing worker and it should be used through hook (the hook does not terminate a worker you pass in; workers created from a url or script are terminated on unmount)
 ```js
-const [data, postData, error] = useWebWorkerFromWorker('./webworker_example.js');
+const worker = new Worker('./webworker_example.js');
+const [data, postData, error] = useWebWorkerFromWorker(worker);
+```
+
+### TypeScript
+All hooks accept the type of messages received from and sent to the worker:
+```ts
+const [result, postData, error] = useWebWorkerFromUrl<number, number>('./fib.js');
+// result: number | undefined, postData: (data: number, transfer?: Transferable[]) => void
 ```
 
 ## API
 ### `useWebWorker` takes following arguments
-a config object with either `url` or `worker` object
+a config object with either `url`, `script` or `worker`
 ### `useWebWorker` provides following values
 - `data` - data which has been sent by webworker
-- `postMessage` - handler which is used to communicatew with webworker
+- `postData` - handler which is used to communicate with webworker (stable across renders; accepts an optional transfer list)
 - `error` - which will contain an error object if thrown by web worker
-
-
-
-
-
-
